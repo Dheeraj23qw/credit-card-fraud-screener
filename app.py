@@ -1,18 +1,11 @@
 """Streamlit Web Application: Real-Time Credit Card Fraud Screening & Anomaly Intelligence."""
 
-import os
-import sys
-import json
 import pandas as pd
-import numpy as np
-import streamlit as st
-import plotly.graph_objects as go
 import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
 
-# Ensure src in sys.path
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "src")))
-
-from predict import screen_transaction, load_fraud_model_assets
+from fraud_screener.predict import InvalidTransactionError, load_fraud_model_assets, screen_batch, screen_transaction
 
 try:
     st.set_page_config(
@@ -308,18 +301,11 @@ def main():
             st.write(f"Uploaded {len(batch_df)} transaction records.")
             if st.button("Screen Batch Transactions"):
                 with st.spinner("Analyzing risk scores..."):
-                    if "Risk_Score_V1" not in batch_df.columns:
-                        batch_df["Risk_Score_V1"] = 0.1
-                    if "Risk_Score_V2" not in batch_df.columns:
-                        batch_df["Risk_Score_V2"] = -0.1
                     try:
-                        probs = model.predict_proba(batch_df)[:, 1]
-                    except Exception as e:
-                        st.error(f"Screening failed: {e}. Ensure CSV has columns: Amount, Hour_of_Day, Distance_from_Home_KM, Merchant_Category, Transaction_Method, Card_Type, Recent_24h_Transactions")
+                        batch_df = screen_batch(batch_df)
+                    except InvalidTransactionError as e:
+                        st.error(f"Screening failed: {e}")
                         st.stop()
-                    batch_df["Fraud_Probability"] = np.round(probs, 4)
-                    batch_df["Decision"] = ["BLOCK" if p >= 0.7 else ("2FA_CHALLENGE" if p >= 0.35 else "APPROVE") for p in probs]
-                    
                     st.session_state["batch_results"] = batch_df
             
             if "batch_results" in st.session_state:

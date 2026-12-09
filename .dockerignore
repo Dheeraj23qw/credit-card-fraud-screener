@@ -1,0 +1,10 @@
+.git
+.github
+.venv
+**/__pycache__
+**/*.pyc
+notebooks
+data
+tests
+app.py
+*.egg-info

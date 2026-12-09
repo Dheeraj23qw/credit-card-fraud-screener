@@ -4,3 +4,8 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 *.swp
+
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
