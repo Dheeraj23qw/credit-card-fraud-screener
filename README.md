@@ -4,7 +4,7 @@
 [![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-1.4%2B-orange.svg)](https://scikit-learn.org/)
 [![XGBoost](https://img.shields.io/badge/XGBoost-2.0%2B-red.svg)](https://xgboost.readthedocs.io/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.30%2B-FF4B4B.svg)](https://streamlit.io/)
-[![Status](https://img.shields.io/badge/Status-Completed-success.svg)](https://github.com/Dheeraj23qw/credit-card-fraud-screener)
+[![CI](https://github.com/Dheeraj23qw/credit-card-fraud-screener/actions/workflows/ci.yml/badge.svg)](https://github.com/Dheeraj23qw/credit-card-fraud-screener/actions/workflows/ci.yml)
 
 > A production-grade Machine Learning fraud screening system tackling **extreme class imbalance** (2% fraud rate) with cost-sensitive classification, engineered risk features, and an interactive Streamlit real-time transaction screening dashboard. Demonstrates the most critical real-world ML challenge in financial technology: catching every fraudulent transaction while minimizing false positives on legitimate cardholders.
 
@@ -111,63 +111,72 @@ flowchart LR
 
 ---
 
-## 🚀 7. How to Run Locally
+## 🚀 7. How to Run
 
-### 1. Navigate to the project
 ```bash
-cd 04-fraud-detection-screener
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[dashboard,dev]"
 ```
 
-### 2. Install dependencies
+| Task | Command |
+|:--|:--|
+| Train (CV benchmark, tuning, threshold, artifacts) | `python -m fraud_screener.train` |
+| Score a sample transaction | `python -m fraud_screener.predict` |
+| HTTP API | `uvicorn fraud_screener.api:app --port 8000` → docs at `/docs` |
+| Dashboard | `streamlit run app.py` |
+| Tests and lint | `pytest` · `ruff check src tests app.py` |
+| Container | `docker build -t fraud-screener . && docker run -p 8000:8000 fraud-screener` |
+
+### API
+
+| Method | Path | Purpose |
+|:--|:--|:--|
+| `GET` | `/health` | Liveness |
+| `GET` | `/v1/model` | Model version, decision threshold, held-out metrics |
+| `POST` | `/v1/screen` | Score one transaction (optional `threshold` override) |
+| `POST` | `/v1/screen/batch` | Score up to 1,000 transactions |
+
 ```bash
-pip install -r requirements.txt
+curl -s localhost:8000/v1/screen -H 'content-type: application/json' -d '{
+  "transaction": {"Amount": 2450, "Hour_of_Day": 3.5, "Distance_from_Home_KM": 850,
+    "Merchant_Category": "Online Retail", "Transaction_Method": "Online POS", "Card_Type": "Visa",
+    "Recent_24h_Transactions": 9, "Risk_Score_V1": -3.2, "Risk_Score_V2": 3.8}}'
 ```
 
-### 3. Generate dataset & train the model
-```bash
-python src/data_loader.py   # Generates 10K synthetic transactions
-python src/train.py          # Runs CV benchmark, tunes XGBoost, saves artifacts
-```
-This will:
-- Generate a realistic imbalanced fraud dataset (10,000 transactions, 2% fraud rate).
-- Run 5-fold stratified cross-validation across 3 candidate models.
-- Tune XGBoost via GridSearchCV optimizing PR-AUC.
-- Find the optimal fraud decision threshold.
-- Save the trained pipeline to `models/fraud_pipeline.joblib` and metrics to `models/model_metrics.json`.
-
-### 4. Test inference
-```bash
-python src/predict.py
-```
-
-### 5. Launch the Streamlit dashboard
-```bash
-streamlit run app.py
-```
+Every feature is required and range-checked; an invalid or incomplete transaction gets `422`, it is never scored with invented values.
 
 ---
 
-## 📂 8. Project Structure
+## 🛠️ 8. Production Engineering
+
+* **One decision policy everywhere** — `DECLINE` at the out-of-fold tuned threshold, `STEP_UP` (2FA) at half of it, `APPROVE` below. The API, batch scoring and dashboard all use `decide()`, so a verdict can never contradict `is_flagged`.
+* **Strict input contract** — Pydantic schema with ranges and enums; unknown fields rejected.
+* **Traceable artifacts** — training writes `models/model_metadata.json`: artifact and training-data SHA-256, library versions, threshold, timestamp. The API reports the model version with every response; a test fails if the artifact and its metadata drift apart.
+* **Quality gate** — tests re-score the held-out split and fail below PR-AUC 0.85 or recall 0.70.
+* **Installable package** — the pickle references `fraud_screener.*`, so it loads anywhere the package is installed (no `sys.path` hacks).
+* **Container** — slim, non-root, health-checked; CI builds it and smoke-tests a real request.
+* **Privacy** — access logs record method, path, status, latency and request id, never transaction contents.
+* **CI** — ruff, formatting and 46 tests on Python 3.11–3.13, plus the Docker build.
+
+---
+
+## 📂 9. Project Structure
 
 ```text
-04-fraud-detection-screener/
-├── data/
-│   ├── raw/                          # Generated synthetic transaction dataset
-│   └── processed/                    # Cleaned dataset
-├── notebooks/
-│   ├── 01_eda_and_imbalance.ipynb    # EDA: class distribution, feature analysis
-│   └── 02_model_experimentation.ipynb # Model comparison & threshold analysis
-├── src/
-│   ├── __init__.py
-│   ├── data_loader.py                # Synthetic fraud data generator & loader
-│   ├── preprocessor.py               # FraudFeatureEngineer & ColumnTransformer
-│   ├── train.py                      # CV benchmarking, tuning & serialization
-│   └── predict.py                    # Inference, risk scoring & explainability
-├── models/
-│   ├── fraud_pipeline.joblib         # Production model artifact
-│   ├── model_metrics.json            # Evaluation metadata
-│   └── feature_importances.json      # Feature ranking
-├── app.py                            # Streamlit fraud screening dashboard
-├── requirements.txt                  # Project dependencies
-└── README.md                         # Project documentation
+credit-card-fraud-screener/
+├── src/fraud_screener/
+│   ├── config.py           # Paths (env-overridable), batch limit
+│   ├── schemas.py          # Transaction input contract
+│   ├── data_loader.py      # Synthetic data generator & loader
+│   ├── preprocessor.py     # FraudFeatureEngineer, shared cut-offs, ColumnTransformer
+│   ├── train.py            # CV benchmark, tuning, threshold, artifacts + metadata
+│   ├── predict.py          # Validation, scoring, decision policy, explanations
+│   └── api.py              # FastAPI service
+├── tests/                  # Features, schema, decisions, inference, API, model quality
+├── models/                 # Pipeline, metrics, feature importances, metadata
+├── notebooks/              # EDA and experimentation
+├── app.py                  # Streamlit dashboard
+├── Dockerfile
+├── pyproject.toml
+└── .github/workflows/ci.yml
 ```
