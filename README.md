@@ -156,7 +156,7 @@ Every feature is required and range-checked; an invalid or incomplete transactio
 * **Installable package** — the pickle references `fraud_screener.*`, so it loads anywhere the package is installed (no `sys.path` hacks).
 * **Container** — slim, non-root, health-checked; CI builds it and smoke-tests a real request.
 * **Privacy** — access logs record method, path, status, latency and request id, never transaction contents.
-* **CI** — ruff, formatting and 46 tests on Python 3.11–3.13, plus the Docker build.
+* **CI** — ruff, formatting and 46 tests on Python 3.12–3.13, plus the Docker build.
 
 ---
 
